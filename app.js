@@ -90,7 +90,8 @@ async function switchTab(tabKey) {
         'productivity': 'Productivity',
         'dish-pbk': 'DISH Fbk',
         'qa-summary': 'QA Summary',
-        'directory': 'Directory OCA'
+        'directory': 'Directory OCA',
+        'links-oca': 'Links OCA'
     };
 
     const sheetName = tabMapping[tabKey] || tabKey;
@@ -113,6 +114,8 @@ async function switchTab(tabKey) {
         await loadStyledSheetView(sheetName, 'A1:H25', 'qa-summary-centered-wrapper');
     } else if (tabKey === 'directory') {
         renderDirectoryOCAView();
+    } else if (tabKey === 'links-oca') {
+        await loadLinksOCAView(sheetName);
     } else if (tabKey === 'productivity') {
         await loadStyledSheetView(sheetName, 'A1:Z100');
     } else if (tabKey === 'dish-acc') {
@@ -130,6 +133,103 @@ async function switchTab(tabKey) {
         }
     } else {
         await loadGenericSheetView(sheetName);
+    }
+}
+
+// Vista dedicada, futurista y responsiva para Links OCA (Col A-C)
+async function loadLinksOCAView(sheetName) {
+    const container = document.getElementById('sheet-view-container');
+    if (!container) return;
+
+    container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando Links Operativos OCA...</div>`;
+
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?ranges=${encodeURIComponent(sheetName)}!A1:C100&includeGridData=true&key=${CONFIG.API_KEY}`;
+
+    try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`No se pudo acceder a la pestaña "${sheetName}".`);
+
+        const json = await res.json();
+        const gridData = json.sheets?.[0]?.data?.[0];
+        const visibleGridRows = extractVisibleGridRows(gridData);
+
+        const rows = visibleGridRows.map(r =>
+            (r.values || []).map(c => (c.formattedValue !== undefined ? c.formattedValue.trim() : ''))
+        );
+
+        if (rows.length === 0) {
+            container.innerHTML = `<div class="p-6 glass-card text-slate-400 text-xs text-center">Sin enlaces disponibles en "${sheetName}".</div>`;
+            return;
+        }
+
+        const header = rows[0];
+        const dataRows = rows.slice(1);
+
+        let html = `
+            <div class="max-w-5xl mx-auto">
+                <div class="glass-card overflow-hidden">
+                    <div class="card-header-bar px-6 py-4 flex flex-wrap justify-between items-center gap-3">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
+                            <span class="text-xs font-orbitron font-extrabold text-sky-300 uppercase tracking-widest">
+                                🔗 Links OCA — Operational Systems & Portals
+                            </span>
+                        </div>
+                        <span class="text-[11px] font-rajdhani font-bold text-amber-300 bg-slate-950/90 px-3 py-1 rounded-full border border-amber-500/30">
+                            ${dataRows.length} Accesos Activos
+                        </span>
+                    </div>
+
+                    <div class="custom-scroll table-responsive-smart">
+                        <table class="oca-table compact-fit">
+                            <thead>
+                                <tr>
+                                    <th class="text-left w-[26%]">${header[0] || 'System Name'}</th>
+                                    <th class="text-center w-[22%]">${header[1] || 'Link'}</th>
+                                    <th class="text-left w-[52%]">${header[2] || 'Purpose'}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+        `;
+
+        dataRows.forEach(row => {
+            const sysName = row[0] || '';
+            const rawLink = row[1] || '';
+            const purpose = row[2] || '';
+
+            if (!sysName && !rawLink && !purpose) return;
+
+            const isValidUrl = /^https?:\/\//i.test(rawLink);
+            const actionCell = isValidUrl
+                ? `<a href="${rawLink}" target="_blank" rel="noopener noreferrer"
+                      class="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg font-orbitron font-bold text-[10px] tracking-wider uppercase
+                             bg-gradient-to-r from-cyan-500 to-sky-400 text-slate-950 hover:from-amber-400 hover:to-orange-400
+                             shadow-[0_0_12px_rgba(56,189,248,0.35)] hover:shadow-[0_0_16px_rgba(251,191,36,0.5)]
+                             transition-all duration-200 active:scale-95">
+                      <span>🚀 Abrir</span>
+                   </a>`
+                : `<span class="text-slate-400 font-mono text-xs">${rawLink}</span>`;
+
+            html += `
+                <tr>
+                    <td class="text-left font-bold text-slate-100 align-middle">${sysName}</td>
+                    <td class="text-center align-middle">${actionCell}</td>
+                    <td class="text-left text-slate-300 leading-relaxed align-middle">${purpose}</td>
+                </tr>
+            `;
+        });
+
+        html += `
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        container.innerHTML = html;
+    } catch (err) {
+        container.innerHTML = `<div class="p-6 glass-card border-rose-800/50 text-rose-400 text-xs">Error cargando "${sheetName}": ${err.message}</div>`;
     }
 }
 
@@ -203,7 +303,6 @@ async function loadCommissionsView() {
             ? currentMonthMatch.title
             : commissionSheets[commissionSheets.length - 1].title;
 
-        // Incluimos hasta la columna K (Final AVG Score) en la tabla superior
         const rangeTop = `${targetSheetTitle}!A4:K8`;
         const rangeBottom = `${targetSheetTitle}!A15:E26`;
 
