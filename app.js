@@ -100,7 +100,19 @@ async function switchTab(tabKey) {
     } else if (tabKey === 'commissions') {
         await loadCommissionsView();
     } else if (tabKey === 'cost-fee') {
-        await loadStyledSheetView(sheetName, 'A1:Z50');
+        // Limitamos estrictamente hasta la columna I (A1:I20) y centramos en pantalla
+        const container = document.getElementById('sheet-view-container');
+        if (container) {
+            container.innerHTML = `<div class="max-w-5xl mx-auto" id="cost-fee-centered-wrapper"></div>`;
+        }
+        await loadStyledSheetView(sheetName, 'A1:I20', 'cost-fee-centered-wrapper');
+    } else if (tabKey === 'qa-summary') {
+        // Limitamos estrictamente hasta la columna H (A1:H25), conservando estilos y centrando en pantalla
+        const container = document.getElementById('sheet-view-container');
+        if (container) {
+            container.innerHTML = `<div class="max-w-5xl mx-auto" id="qa-summary-centered-wrapper"></div>`;
+        }
+        await loadStyledSheetView(sheetName, 'A1:H25', 'qa-summary-centered-wrapper');
     } else if (tabKey === 'productivity') {
         await loadStyledSheetView(sheetName, 'A1:Z100');
     } else if (tabKey === 'directory') {
@@ -396,12 +408,15 @@ async function loadStyledSheetView(sheetName, rangeParam = 'A1:Z1000', targetEle
     }
 }
 
-// Renderizado de tabla estilizada preservando colores del Spreadsheet
+// Renderizado de tabla estilizada preservando colores y adaptando scroll según tamaño de pantalla
 function renderStyledGridTable(container, rowData, title) {
     if (!rowData || rowData.length === 0) {
         container.innerHTML = `<div class="p-6 glass-card text-slate-400 text-xs">Sin información disponible.</div>`;
         return;
     }
+
+    const upperTitle = title.toUpperCase();
+    const isCompactCentered = upperTitle.includes('COST/FEE') || upperTitle.includes('QA SUMMARY');
 
     let html = `
         <div class="glass-card overflow-hidden">
@@ -410,13 +425,13 @@ function renderStyledGridTable(container, rowData, title) {
                     <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
                     <span class="text-xs font-orbitron font-extrabold text-sky-300 uppercase tracking-widest">${title}</span>
                 </div>
-                <span class="text-[10px] font-rajdhani font-bold text-slate-300 uppercase tracking-wider bg-slate-950/80 px-3 py-1 rounded-full border border-slate-700">
+                <span class="${isCompactCentered ? 'md:hidden' : ''} text-[10px] font-rajdhani font-bold text-slate-300 uppercase tracking-wider bg-slate-950/80 px-3 py-1 rounded-full border border-slate-700">
                     ← Desliza horizontalmente →
                 </span>
             </div>
             
-            <div class="custom-scroll overflow-x-auto max-h-[750px] relative">
-                <table class="oca-table">
+            <div class="custom-scroll table-responsive-smart max-h-[750px] relative">
+                <table class="oca-table ${isCompactCentered ? 'compact-fit' : ''}">
                     <tbody>
     `;
 
@@ -424,7 +439,11 @@ function renderStyledGridTable(container, rowData, title) {
         let cells = row.values || [];
         if (cells.length === 0 || cells.every(c => c.formattedValue === undefined || c.formattedValue === '')) return;
 
-        const isHeader = rowIndex === 0 || cells.some(c => (c.formattedValue || '').toLowerCase().includes('agent') || (c.formattedValue || '').toLowerCase().includes('customer name'));
+        const isHeader = rowIndex === 0 || cells.some(c =>
+            (c.formattedValue || '').toLowerCase().includes('agent') ||
+            (c.formattedValue || '').toLowerCase().includes('customer name') ||
+            (c.formattedValue || '').toLowerCase().trim() === 'employee'
+        );
         const tag = isHeader ? 'th' : 'td';
 
         html += `<tr>`;
@@ -464,9 +483,14 @@ function renderStyledGridTable(container, rowData, title) {
                 styleAttr += 'font-weight: 700; ';
             }
 
-            const wrapClass = val.length > 40
-                ? 'min-w-[280px] max-w-[420px] whitespace-normal break-words leading-relaxed text-[11px] '
-                : 'min-w-[110px] whitespace-nowrap ';
+            let wrapClass = '';
+            if (isCompactCentered) {
+                wrapClass = '';
+            } else if (val.length > 40) {
+                wrapClass = 'min-w-[280px] max-w-[420px] whitespace-normal break-words leading-relaxed text-[11px] ';
+            } else {
+                wrapClass = 'min-w-[110px] whitespace-nowrap ';
+            }
 
             const alignClass = isFirstCol ? 'text-left font-bold' : 'text-center font-mono';
 
@@ -553,7 +577,6 @@ async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-con
         }
 
         if (isDishFbk) {
-            // Calculamos mes/año actual y mes/año anterior (manejando transición Enero -> Diciembre)
             const now = new Date();
             const currMonth = now.getMonth() + 1;
             const currYear = now.getFullYear();
@@ -564,17 +587,14 @@ async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-con
 
             const twoMonthsTableRows = [];
             visibleRows.forEach((row, idx) => {
-                // Conservamos el encabezado principal (fila 0)
                 if (idx === 0) {
                     twoMonthsTableRows.push(row);
                     return;
                 }
 
-                // Ignoramos sub-encabezados repetidos entre semanas
                 const firstCell = (row[0] || '').toString().trim();
                 if (/^pick\s*#/i.test(firstCell)) return;
 
-                // Evaluamos la columna Date (índice 3)
                 const dateStr = (row[3] || '').toString().trim();
                 const parsedDate = parseDishDateMonthYear(dateStr);
 
@@ -597,7 +617,7 @@ async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-con
     }
 }
 
-// Extrae mes y año de las fechas en DISH Fbk (ej. "12/02/2026", "12/2/26", "2026-12-02")
+// Extrae mes y año de las fechas en DISH Fbk
 function parseDishDateMonthYear(rawDate) {
     if (!rawDate) return null;
     const clean = rawDate.toString().trim().split(/\s+/)[0];

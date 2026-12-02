@@ -269,3 +269,30 @@ body {
     color: #ffffff;
     box-shadow: 0 0 14px rgba(239, 68, 68, 0.3);
 }
+
+/* Tablas Responsivas: sin scroll en pantallas grandes, con scroll en pantallas pequeñas */
+.table-responsive-smart {
+    overflow-x: auto;
+    width: 100%;
+}
+
+.oca-table.compact-fit {
+    width: 100%;
+    table-layout: auto;
+}
+
+.oca-table.compact-fit th,
+.oca-table.compact-fit td {
+    min-width: 0 !important;
+    white-space: normal;
+    word-break: break-word;
+    padding: 0.6rem 0.65rem;
+}
+
+@media (max-width: 900px) {
+    .oca-table.compact-fit th,
+    .oca-table.compact-fit td {
+        min-width: 105px !important;
+        white-space: nowrap;
+    }
+}
