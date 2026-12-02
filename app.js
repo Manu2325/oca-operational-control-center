@@ -123,7 +123,7 @@ async function switchTab(tabKey) {
     }
 }
 
-// Carga la 3ra pestaña del Spreadsheet (Commissions - Mes Actual) en 2 secciones: A4:J8 arriba y A15:E26 centrado abajo
+// Detecta automáticamente la pestaña visible de "Commissions" más reciente y carga A4:J8 arriba + A15:E26 centrado abajo
 async function loadCommissionsView() {
     const container = document.getElementById('sheet-view-container');
     if (!container) return;
@@ -131,27 +131,42 @@ async function loadCommissionsView() {
     container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando Commissions del mes activo...</div>`;
 
     try {
-        // 1. Obtenemos el nombre real de la 3ra pestaña (índice 2)
-        const metaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?fields=sheets.properties(title,index)&key=${CONFIG.API_KEY}`;
+        // 1. Buscamos todas las pestañas visibles cuyo título contenga "Commissions"
+        const metaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?fields=sheets.properties(title,hidden,index)&key=${CONFIG.API_KEY}`;
         const metaRes = await fetch(metaUrl);
         if (!metaRes.ok) throw new Error("No se pudo obtener la lista de pestañas del Spreadsheet.");
 
         const metaJson = await metaRes.json();
         const sheets = metaJson.sheets || [];
 
-        if (sheets.length < 3) {
-            throw new Error("No se encontró la 3ra pestaña en el Spreadsheet.");
+        const commissionSheets = sheets
+            .map(s => s.properties)
+            .filter(p => !p.hidden && /commissions/i.test((p.title || '').trim()));
+
+        if (commissionSheets.length === 0) {
+            throw new Error('No se encontró ninguna pestaña visible que contenga "Commissions" en el Spreadsheet.');
         }
 
-        const thirdSheetTitle = sheets[2].properties.title;
+        // Si hay varias pestañas de Commissions visibles, priorizamos la del mes actual o tomamos la última
+        const monthNamesFull = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+        const monthNamesShort = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+        const currentMonthIdx = new Date().getMonth();
 
-        // 2. Consultamos en una sola llamada los 2 rangos requeridos: A4:J8 y A15:E26
-        const rangeTop = `${thirdSheetTitle}!A4:J8`;
-        const rangeBottom = `${thirdSheetTitle}!A15:E26`;
+        const currentMonthMatch = commissionSheets.find(p =>
+            new RegExp(`\\b(${monthNamesFull[currentMonthIdx]}|${monthNamesShort[currentMonthIdx]})`, 'i').test(p.title)
+        );
+
+        const targetSheetTitle = currentMonthMatch
+            ? currentMonthMatch.title
+            : commissionSheets[commissionSheets.length - 1].title;
+
+        // 2. Consultamos en una sola llamada los 2 rangos exactos: A4:J8 y A15:E26
+        const rangeTop = `${targetSheetTitle}!A4:J8`;
+        const rangeBottom = `${targetSheetTitle}!A15:E26`;
 
         const dataUrl = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?ranges=${encodeURIComponent(rangeTop)}&ranges=${encodeURIComponent(rangeBottom)}&includeGridData=true&key=${CONFIG.API_KEY}`;
         const dataRes = await fetch(dataUrl);
-        if (!dataRes.ok) throw new Error(`Error al leer los datos de "${thirdSheetTitle}".`);
+        if (!dataRes.ok) throw new Error(`Error al leer los datos de "${targetSheetTitle}".`);
 
         const dataJson = await dataRes.json();
         const dataBlocks = dataJson.sheets?.[0]?.data || [];
@@ -169,13 +184,13 @@ async function loadCommissionsView() {
         renderStyledGridTable(
             document.getElementById('commissions-top-section'),
             topGridRows,
-            `${thirdSheetTitle} — Performance & Scores`
+            `${targetSheetTitle} — Performance & Scores`
         );
 
         renderCommissionsTiersTable(
             document.getElementById('commissions-bottom-section'),
             bottomGridRows,
-            `${thirdSheetTitle} — Tiers & Prizes`
+            `${targetSheetTitle} — Tiers & Prizes`
         );
 
     } catch (err) {
