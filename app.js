@@ -38,7 +38,6 @@ async function resolveLatestDishAcctSheet() {
     const data = await res.json();
     const sheets = data.sheets || [];
 
-    // Filtramos pestañas visibles que empiecen por DISH ACC / DISH ACCT
     const dishAcctSheets = sheets
         .map(s => s.properties)
         .filter(p => !p.hidden && /^dish\s*acct?/i.test((p.title || '').trim()));
@@ -47,7 +46,6 @@ async function resolveLatestDishAcctSheet() {
         throw new Error('No se encontró ninguna pestaña visible que empiece por "DISH ACC" o "DISH ACCT".');
     }
 
-    // Priorizamos la pestaña que coincida con el mes actual (ej. "Dec", "Jan", etc.)
     const monthNamesShort = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
     const currentMonthAbbr = monthNamesShort[new Date().getMonth()];
 
@@ -59,7 +57,6 @@ async function resolveLatestDishAcctSheet() {
         return currentMonthMatch.title;
     }
 
-    // Si ninguna coincide con el mes actual, devolvemos la última pestaña de la lista
     return dishAcctSheets[dishAcctSheets.length - 1].title;
 }
 
@@ -100,6 +97,8 @@ async function switchTab(tabKey) {
 
     if (tabKey === 'collection') {
         renderCollectionResultsView();
+    } else if (tabKey === 'commissions') {
+        await loadCommissionsView();
     } else if (tabKey === 'cost-fee') {
         await loadStyledSheetView(sheetName, 'A1:Z50');
     } else if (tabKey === 'productivity') {
@@ -122,6 +121,153 @@ async function switchTab(tabKey) {
     } else {
         await loadGenericSheetView(sheetName);
     }
+}
+
+// Carga la 3ra pestaña del Spreadsheet (Commissions - Mes Actual) en 2 secciones: A4:J8 arriba y A15:E26 centrado abajo
+async function loadCommissionsView() {
+    const container = document.getElementById('sheet-view-container');
+    if (!container) return;
+
+    container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando Commissions del mes activo...</div>`;
+
+    try {
+        // 1. Obtenemos el nombre real de la 3ra pestaña (índice 2)
+        const metaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?fields=sheets.properties(title,index)&key=${CONFIG.API_KEY}`;
+        const metaRes = await fetch(metaUrl);
+        if (!metaRes.ok) throw new Error("No se pudo obtener la lista de pestañas del Spreadsheet.");
+
+        const metaJson = await metaRes.json();
+        const sheets = metaJson.sheets || [];
+
+        if (sheets.length < 3) {
+            throw new Error("No se encontró la 3ra pestaña en el Spreadsheet.");
+        }
+
+        const thirdSheetTitle = sheets[2].properties.title;
+
+        // 2. Consultamos en una sola llamada los 2 rangos requeridos: A4:J8 y A15:E26
+        const rangeTop = `${thirdSheetTitle}!A4:J8`;
+        const rangeBottom = `${thirdSheetTitle}!A15:E26`;
+
+        const dataUrl = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?ranges=${encodeURIComponent(rangeTop)}&ranges=${encodeURIComponent(rangeBottom)}&includeGridData=true&key=${CONFIG.API_KEY}`;
+        const dataRes = await fetch(dataUrl);
+        if (!dataRes.ok) throw new Error(`Error al leer los datos de "${thirdSheetTitle}".`);
+
+        const dataJson = await dataRes.json();
+        const dataBlocks = dataJson.sheets?.[0]?.data || [];
+
+        const topGridRows = extractVisibleGridRows(dataBlocks[0]);
+        const bottomGridRows = extractVisibleGridRows(dataBlocks[1]);
+
+        container.innerHTML = `
+            <div id="commissions-top-section"></div>
+            <div class="max-w-3xl mx-auto mt-6">
+                <div id="commissions-bottom-section"></div>
+            </div>
+        `;
+
+        renderStyledGridTable(
+            document.getElementById('commissions-top-section'),
+            topGridRows,
+            `${thirdSheetTitle} — Performance & Scores`
+        );
+
+        renderCommissionsTiersTable(
+            document.getElementById('commissions-bottom-section'),
+            bottomGridRows,
+            `${thirdSheetTitle} — Tiers & Prizes`
+        );
+
+    } catch (err) {
+        container.innerHTML = `<div class="p-6 glass-card border-rose-800/50 text-rose-400 text-xs">${err.message}</div>`;
+    }
+}
+
+// Renderizado especializado y centrado para el bloque de Tiers (Filas 15 a 26, Col A-E)
+function renderCommissionsTiersTable(container, rowData, title) {
+    if (!container) return;
+    if (!rowData || rowData.length === 0) {
+        container.innerHTML = `<div class="p-6 glass-card text-slate-400 text-xs text-center">Sin información de Tiers disponible.</div>`;
+        return;
+    }
+
+    let html = `
+        <div class="glass-card overflow-hidden">
+            <div class="card-header-bar px-6 py-3.5 flex justify-between items-center">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
+                    <span class="text-xs font-orbitron font-extrabold text-sky-300 uppercase tracking-widest">${title}</span>
+                </div>
+            </div>
+            
+            <div class="custom-scroll overflow-x-auto">
+                <table class="oca-table">
+                    <tbody>
+    `;
+
+    rowData.forEach((row) => {
+        const cells = row.values || [];
+        if (cells.length === 0 || cells.every(c => c.formattedValue === undefined || c.formattedValue === '')) return;
+
+        const firstVal = (cells[0]?.formattedValue || '').toString().trim();
+        const isTierBanner = /^tier\s*\d+/i.test(firstVal) || /^universal\s*employee/i.test(firstVal);
+        const isSubHeader = firstVal.toLowerCase() === 'agent';
+
+        if (isTierBanner) {
+            html += `
+                <tr>
+                    <th colspan="5" class="text-center font-orbitron text-amber-300 bg-slate-950/95 py-2.5 tracking-widest border-b border-amber-500/40">
+                        ${firstVal}
+                    </th>
+                </tr>
+            `;
+            return;
+        }
+
+        const tag = isSubHeader ? 'th' : 'td';
+        html += `<tr>`;
+
+        for (let colIdx = 0; colIdx < 5; colIdx++) {
+            const cell = cells[colIdx] || {};
+            const val = cell.formattedValue !== undefined ? cell.formattedValue : '';
+            const fmt = cell.effectiveFormat || {};
+
+            const bgRgb = fmt.backgroundColor || {};
+            const r = Math.round((bgRgb.red || 0) * 255);
+            const g = Math.round((bgRgb.green || 0) * 255);
+            const b = Math.round((bgRgb.blue || 0) * 255);
+
+            const hasCustomBg = bgRgb.red !== undefined || bgRgb.green !== undefined || bgRgb.blue !== undefined;
+            const isPureWhite = r > 240 && g > 240 && b > 240;
+
+            let styleAttr = '';
+            if (hasCustomBg && !isPureWhite) {
+                styleAttr += `background-color: rgb(${r}, ${g}, ${b}); `;
+                const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+                styleAttr += brightness > 128 ? 'color: #020617; font-weight: 700; ' : 'color: #ffffff; font-weight: 700; ';
+            } else if (!isSubHeader) {
+                styleAttr += 'color: #f1f5f9; ';
+            }
+
+            if (fmt.textFormat?.bold) {
+                styleAttr += 'font-weight: 700; ';
+            }
+
+            const alignClass = colIdx === 0 ? 'text-left font-bold' : 'text-center font-mono';
+            html += `<${tag} class="whitespace-nowrap ${alignClass}" style="${styleAttr}">${val}</${tag}>`;
+        }
+
+        html += `</tr>`;
+    });
+
+    html += `
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+
+    container.innerHTML = html;
 }
 
 // Filtra estrictamente filas y columnas ocultas manteniendo alineación exacta de columnas
@@ -341,7 +487,6 @@ async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-con
 
         const rangeParam = isCTracker ? 'A1:I' : (isDishFbk ? 'A1:K300' : 'A1:AK100');
 
-        // Nombres de campo exactos de DimensionProperties en Google Sheets API v4
         const fieldsParam = [
             'sheets.data.rowMetadata.hiddenByFilter',
             'sheets.data.rowMetadata.hiddenByUser',
@@ -401,7 +546,7 @@ async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-con
     }
 }
 
-// Normaliza cualquier fecha con hora (ej. "12/02/2026 14:30:00" o "2026-12-02 10:15") a formato YYYY-MM-DD
+// Normaliza cualquier fecha con hora a formato YYYY-MM-DD
 function extractNormalizedDateOnly(rawDateTime) {
     if (!rawDateTime) return '';
     const str = rawDateTime.toString().trim();
@@ -488,7 +633,6 @@ function renderCTrackerWorkspace(container) {
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-                <!-- Filtro 1: Agent (incluye Blanks) -->
                 <div>
                     <label for="filter-ctracker-agent" class="filter-label">👤 Agent</label>
                     <select id="filter-ctracker-agent" onchange="applyCTrackerFilters()" class="filter-input-modern cursor-pointer">
@@ -496,13 +640,11 @@ function renderCTrackerWorkspace(container) {
                     </select>
                 </div>
 
-                <!-- Filtro 2: Fecha (Column 1 - solo fecha sin hora) -->
                 <div>
                     <label for="filter-ctracker-date" class="filter-label">📅 Fecha (Column 1)</label>
                     <input type="date" id="filter-ctracker-date" onchange="applyCTrackerFilters()" class="filter-input-modern cursor-pointer">
                 </div>
 
-                <!-- Filtro 3: Company -->
                 <div>
                     <label for="filter-ctracker-company" class="filter-label">🏢 Company</label>
                     <select id="filter-ctracker-company" onchange="applyCTrackerFilters()" class="filter-input-modern cursor-pointer">
@@ -510,7 +652,6 @@ function renderCTrackerWorkspace(container) {
                     </select>
                 </div>
 
-                <!-- Botón Limpiar -->
                 <div class="flex justify-end">
                     <button onclick="resetCTrackerFilters()" class="btn-reset-filters w-full md:w-auto cursor-pointer">
                         ✖ Limpiar Filtros
