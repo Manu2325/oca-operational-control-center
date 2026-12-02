@@ -161,16 +161,14 @@ async function loadDirectorySubView(subType) {
 
     if (subType === 'pk-agents') {
         subContainer.innerHTML = `<div class="max-w-6xl mx-auto" id="directory-pk-wrapper"></div>`;
-        // De la columna A a la F, desde la fila 1 hasta el infinito
         await loadStyledSheetView('Directory OCA', 'A1:F', 'directory-pk-wrapper');
     } else {
         subContainer.innerHTML = `<div class="max-w-5xl mx-auto" id="directory-phones-wrapper"></div>`;
-        // De la columna H a la K, filas 1 hasta 75
         await loadStyledSheetView('Directory OCA', 'H1:K75', 'directory-phones-wrapper');
     }
 }
 
-// Detecta automáticamente la pestaña visible de "Commissions" más reciente y carga A4:J8 arriba + A15:E26 centrado abajo
+// Detecta automáticamente la pestaña visible de "Commissions" más reciente y carga A4:K8 arriba + A15:E26 centrado abajo
 async function loadCommissionsView() {
     const container = document.getElementById('sheet-view-container');
     if (!container) return;
@@ -205,7 +203,8 @@ async function loadCommissionsView() {
             ? currentMonthMatch.title
             : commissionSheets[commissionSheets.length - 1].title;
 
-        const rangeTop = `${targetSheetTitle}!A4:J8`;
+        // Incluimos hasta la columna K (Final AVG Score) en la tabla superior
+        const rangeTop = `${targetSheetTitle}!A4:K8`;
         const rangeBottom = `${targetSheetTitle}!A15:E26`;
 
         const dataUrl = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?ranges=${encodeURIComponent(rangeTop)}&ranges=${encodeURIComponent(rangeBottom)}&includeGridData=true&key=${CONFIG.API_KEY}`;
@@ -220,7 +219,7 @@ async function loadCommissionsView() {
 
         container.innerHTML = `
             <div id="commissions-top-section"></div>
-            <div class="max-w-3xl mx-auto mt-6">
+            <div class="max-w-4xl mx-auto mt-6">
                 <div id="commissions-bottom-section"></div>
             </div>
         `;
@@ -242,7 +241,7 @@ async function loadCommissionsView() {
     }
 }
 
-// Renderizado especializado y centrado para el bloque de Tiers (Filas 15 a 26, Col A-E)
+// Renderizado especializado y responsivo para el bloque de Tiers (Filas 15 a 26, Col A-E)
 function renderCommissionsTiersTable(container, rowData, title) {
     if (!container) return;
     if (!rowData || rowData.length === 0) {
@@ -257,10 +256,13 @@ function renderCommissionsTiersTable(container, rowData, title) {
                     <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
                     <span class="text-xs font-orbitron font-extrabold text-sky-300 uppercase tracking-widest">${title}</span>
                 </div>
+                <span class="md:hidden text-[10px] font-rajdhani font-bold text-slate-300 uppercase tracking-wider bg-slate-950/80 px-3 py-1 rounded-full border border-slate-700">
+                    ← Desliza horizontalmente →
+                </span>
             </div>
             
-            <div class="custom-scroll overflow-x-auto">
-                <table class="oca-table">
+            <div class="custom-scroll table-responsive-smart">
+                <table class="oca-table compact-fit">
                     <tbody>
     `;
 
@@ -313,7 +315,7 @@ function renderCommissionsTiersTable(container, rowData, title) {
             }
 
             const alignClass = colIdx === 0 ? 'text-left font-bold' : 'text-center font-mono';
-            html += `<${tag} class="whitespace-nowrap ${alignClass}" style="${styleAttr}">${val}</${tag}>`;
+            html += `<${tag} class="${alignClass}" style="${styleAttr}">${val}</${tag}>`;
         }
 
         html += `</tr>`;
@@ -437,7 +439,6 @@ async function loadStyledSheetView(sheetName, rangeParam = 'A1:Z1000', targetEle
         const gridData = json.sheets?.[0]?.data?.[0];
         const visibleRowData = extractVisibleGridRows(gridData);
 
-        // Título personalizado si estamos dentro de los sub-módulos de Directory OCA
         let displayTitle = sheetName;
         if (targetElementId === 'directory-pk-wrapper') {
             displayTitle = 'Directory OCA — PK Agents';
@@ -462,7 +463,8 @@ function renderStyledGridTable(container, rowData, title) {
     const isCompactCentered =
         upperTitle.includes('COST/FEE') ||
         upperTitle.includes('QA SUMMARY') ||
-        upperTitle.includes('DIRECTORY OCA');
+        upperTitle.includes('DIRECTORY OCA') ||
+        upperTitle.includes('PERFORMANCE & SCORES');
 
     let html = `
         <div class="glass-card overflow-hidden">
@@ -485,7 +487,6 @@ function renderStyledGridTable(container, rowData, title) {
         let cells = row.values || [];
         if (cells.length === 0 || cells.every(c => c.formattedValue === undefined || c.formattedValue === '')) return;
 
-        // Omitimos la fila superior que solo dice "Agent" en Directory OCA (PK Agents) para dejar limpio el header real "PKUSER | Name | Active..."
         if (upperTitle.includes('PK AGENTS') && rowIndex === 0 && (cells[0]?.formattedValue || '').trim().toUpperCase() === 'AGENT') {
             return;
         }
@@ -541,7 +542,6 @@ function renderStyledGridTable(container, rowData, title) {
                 styleAttr += 'font-weight: 700; ';
             }
 
-            // Si la celda contiene un enlace web o correo en Directory OCA, lo hacemos clicable
             if (!isHeader && typeof val === 'string' && val.startsWith('http')) {
                 val = `<a href="${val}" target="_blank" class="text-sky-400 underline hover:text-amber-300 font-semibold">${val}</a>`;
             }
