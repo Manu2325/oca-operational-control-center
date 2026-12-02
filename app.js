@@ -100,23 +100,21 @@ async function switchTab(tabKey) {
     } else if (tabKey === 'commissions') {
         await loadCommissionsView();
     } else if (tabKey === 'cost-fee') {
-        // Limitamos estrictamente hasta la columna I (A1:I20) y centramos en pantalla
         const container = document.getElementById('sheet-view-container');
         if (container) {
             container.innerHTML = `<div class="max-w-5xl mx-auto" id="cost-fee-centered-wrapper"></div>`;
         }
         await loadStyledSheetView(sheetName, 'A1:I20', 'cost-fee-centered-wrapper');
     } else if (tabKey === 'qa-summary') {
-        // Limitamos estrictamente hasta la columna H (A1:H25), conservando estilos y centrando en pantalla
         const container = document.getElementById('sheet-view-container');
         if (container) {
             container.innerHTML = `<div class="max-w-5xl mx-auto" id="qa-summary-centered-wrapper"></div>`;
         }
         await loadStyledSheetView(sheetName, 'A1:H25', 'qa-summary-centered-wrapper');
+    } else if (tabKey === 'directory') {
+        renderDirectoryOCAView();
     } else if (tabKey === 'productivity') {
         await loadStyledSheetView(sheetName, 'A1:Z100');
-    } else if (tabKey === 'directory') {
-        await loadStyledSheetView(sheetName, 'A1:Z300');
     } else if (tabKey === 'dish-acc') {
         const container = document.getElementById('sheet-view-container');
         if (container) {
@@ -132,6 +130,43 @@ async function switchTab(tabKey) {
         }
     } else {
         await loadGenericSheetView(sheetName);
+    }
+}
+
+// Vista con Dropdown para Directory OCA (PK AGENTS vs PHONE NUMBERS)
+function renderDirectoryOCAView() {
+    const container = document.getElementById('sheet-view-container');
+    if (!container) return;
+
+    container.innerHTML = `
+        <div class="glass-card p-4 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-2.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
+                <span class="text-xs font-bold font-orbitron text-amber-400 uppercase tracking-widest">Directorio OCA — Seleccionar Sección:</span>
+            </div>
+            <select id="directory-view-select" onchange="loadDirectorySubView(this.value)" class="select-modern text-xs px-4 py-2 rounded-xl cursor-pointer">
+                <option value="pk-agents">👥 PK AGENTS (Col A - F)</option>
+                <option value="phone-numbers">📞 PHONE NUMBERS & CONTACTS (Col H - K)</option>
+            </select>
+        </div>
+        <div id="directory-content-area" class="mt-4"></div>
+    `;
+
+    loadDirectorySubView('pk-agents');
+}
+
+async function loadDirectorySubView(subType) {
+    const subContainer = document.getElementById('directory-content-area');
+    if (!subContainer) return;
+
+    if (subType === 'pk-agents') {
+        subContainer.innerHTML = `<div class="max-w-6xl mx-auto" id="directory-pk-wrapper"></div>`;
+        // De la columna A a la F, desde la fila 1 hasta el infinito
+        await loadStyledSheetView('Directory OCA', 'A1:F', 'directory-pk-wrapper');
+    } else {
+        subContainer.innerHTML = `<div class="max-w-5xl mx-auto" id="directory-phones-wrapper"></div>`;
+        // De la columna H a la K, filas 1 hasta 75
+        await loadStyledSheetView('Directory OCA', 'H1:K75', 'directory-phones-wrapper');
     }
 }
 
@@ -402,7 +437,15 @@ async function loadStyledSheetView(sheetName, rangeParam = 'A1:Z1000', targetEle
         const gridData = json.sheets?.[0]?.data?.[0];
         const visibleRowData = extractVisibleGridRows(gridData);
 
-        renderStyledGridTable(target, visibleRowData, sheetName);
+        // Título personalizado si estamos dentro de los sub-módulos de Directory OCA
+        let displayTitle = sheetName;
+        if (targetElementId === 'directory-pk-wrapper') {
+            displayTitle = 'Directory OCA — PK Agents';
+        } else if (targetElementId === 'directory-phones-wrapper') {
+            displayTitle = 'Directory OCA — Phone Numbers & Contacts';
+        }
+
+        renderStyledGridTable(target, visibleRowData, displayTitle);
     } catch (err) {
         target.innerHTML = `<div class="p-6 glass-card border-rose-800/50 text-rose-400 text-xs">Error cargando "${sheetName}": ${err.message}</div>`;
     }
@@ -416,7 +459,10 @@ function renderStyledGridTable(container, rowData, title) {
     }
 
     const upperTitle = title.toUpperCase();
-    const isCompactCentered = upperTitle.includes('COST/FEE') || upperTitle.includes('QA SUMMARY');
+    const isCompactCentered =
+        upperTitle.includes('COST/FEE') ||
+        upperTitle.includes('QA SUMMARY') ||
+        upperTitle.includes('DIRECTORY OCA');
 
     let html = `
         <div class="glass-card overflow-hidden">
@@ -439,11 +485,23 @@ function renderStyledGridTable(container, rowData, title) {
         let cells = row.values || [];
         if (cells.length === 0 || cells.every(c => c.formattedValue === undefined || c.formattedValue === '')) return;
 
-        const isHeader = rowIndex === 0 || cells.some(c =>
-            (c.formattedValue || '').toLowerCase().includes('agent') ||
-            (c.formattedValue || '').toLowerCase().includes('customer name') ||
-            (c.formattedValue || '').toLowerCase().trim() === 'employee'
-        );
+        // Omitimos la fila superior que solo dice "Agent" en Directory OCA (PK Agents) para dejar limpio el header real "PKUSER | Name | Active..."
+        if (upperTitle.includes('PK AGENTS') && rowIndex === 0 && (cells[0]?.formattedValue || '').trim().toUpperCase() === 'AGENT') {
+            return;
+        }
+
+        const firstCellClean = (cells[0]?.formattedValue || '').toLowerCase().trim();
+        const isHeader =
+            rowIndex === 0 ||
+            firstCellClean === 'pkuser' ||
+            firstCellClean === 'employee' ||
+            firstCellClean === 'phone numbers' ||
+            firstCellClean === 'correspondence type' ||
+            cells.some(c =>
+                (c.formattedValue || '').toLowerCase().includes('agent') ||
+                (c.formattedValue || '').toLowerCase().includes('customer name')
+            );
+
         const tag = isHeader ? 'th' : 'td';
 
         html += `<tr>`;
@@ -481,6 +539,11 @@ function renderStyledGridTable(container, rowData, title) {
 
             if (fmt.textFormat?.bold) {
                 styleAttr += 'font-weight: 700; ';
+            }
+
+            // Si la celda contiene un enlace web o correo en Directory OCA, lo hacemos clicable
+            if (!isHeader && typeof val === 'string' && val.startsWith('http')) {
+                val = `<a href="${val}" target="_blank" class="text-sky-400 underline hover:text-amber-300 font-semibold">${val}</a>`;
             }
 
             let wrapClass = '';
@@ -976,7 +1039,6 @@ function renderDishFbkChart(rows) {
         });
     });
 
-    // Limitamos el gráfico únicamente a las últimas 8 semanas
     const labels = allLabels.slice(-8);
     const dataValues = allDataValues.slice(-8);
 
