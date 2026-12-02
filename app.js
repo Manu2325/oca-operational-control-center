@@ -131,7 +131,6 @@ async function loadCommissionsView() {
     container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando Commissions del mes activo...</div>`;
 
     try {
-        // 1. Buscamos todas las pestañas visibles cuyo título contenga "Commissions"
         const metaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?fields=sheets.properties(title,hidden,index)&key=${CONFIG.API_KEY}`;
         const metaRes = await fetch(metaUrl);
         if (!metaRes.ok) throw new Error("No se pudo obtener la lista de pestañas del Spreadsheet.");
@@ -147,7 +146,6 @@ async function loadCommissionsView() {
             throw new Error('No se encontró ninguna pestaña visible que contenga "Commissions" en el Spreadsheet.');
         }
 
-        // Si hay varias pestañas de Commissions visibles, priorizamos la del mes actual o tomamos la última
         const monthNamesFull = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
         const monthNamesShort = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
         const currentMonthIdx = new Date().getMonth();
@@ -160,7 +158,6 @@ async function loadCommissionsView() {
             ? currentMonthMatch.title
             : commissionSheets[commissionSheets.length - 1].title;
 
-        // 2. Consultamos en una sola llamada los 2 rangos exactos: A4:J8 y A15:E26
         const rangeTop = `${targetSheetTitle}!A4:J8`;
         const rangeBottom = `${targetSheetTitle}!A15:E26`;
 
@@ -489,7 +486,7 @@ function renderStyledGridTable(container, rowData, title) {
     container.innerHTML = html;
 }
 
-// Carga universal para pestañas genéricas (con filtrado estricto de filas/columnas ocultas en C-Tracker)
+// Carga universal para pestañas genéricas (con filtrado estricto de filas/columnas ocultas y mes actual + anterior en DISH Fbk)
 async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-container') {
     const target = document.getElementById(targetElementId);
     if (!target) return;
@@ -500,7 +497,7 @@ async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-con
         const isDishFbk = sheetName.toUpperCase().includes('DISH FBK');
         const isCTracker = sheetName.toUpperCase().includes('C-TRACKER') || sheetName.toUpperCase().includes('TRACKER');
 
-        const rangeParam = isCTracker ? 'A1:I' : (isDishFbk ? 'A1:K300' : 'A1:AK100');
+        const rangeParam = isCTracker ? 'A1:I' : (isDishFbk ? 'A1:K500' : 'A1:AK100');
 
         const fieldsParam = [
             'sheets.data.rowMetadata.hiddenByFilter',
@@ -555,10 +552,83 @@ async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-con
             return;
         }
 
+        if (isDishFbk) {
+            // Calculamos mes/año actual y mes/año anterior (manejando transición Enero -> Diciembre)
+            const now = new Date();
+            const currMonth = now.getMonth() + 1;
+            const currYear = now.getFullYear();
+
+            const prevDate = new Date(currYear, now.getMonth() - 1, 1);
+            const prevMonth = prevDate.getMonth() + 1;
+            const prevYear = prevDate.getFullYear();
+
+            const twoMonthsTableRows = [];
+            visibleRows.forEach((row, idx) => {
+                // Conservamos el encabezado principal (fila 0)
+                if (idx === 0) {
+                    twoMonthsTableRows.push(row);
+                    return;
+                }
+
+                // Ignoramos sub-encabezados repetidos entre semanas
+                const firstCell = (row[0] || '').toString().trim();
+                if (/^pick\s*#/i.test(firstCell)) return;
+
+                // Evaluamos la columna Date (índice 3)
+                const dateStr = (row[3] || '').toString().trim();
+                const parsedDate = parseDishDateMonthYear(dateStr);
+
+                if (parsedDate) {
+                    const isCurrent = parsedDate.month === currMonth && parsedDate.year === currYear;
+                    const isPrevious = parsedDate.month === prevMonth && parsedDate.year === prevYear;
+                    if (isCurrent || isPrevious) {
+                        twoMonthsTableRows.push(row);
+                    }
+                }
+            });
+
+            renderBasicTable(target, twoMonthsTableRows, sheetName, visibleRows);
+            return;
+        }
+
         renderBasicTable(target, visibleRows, sheetName);
     } catch (err) {
         target.innerHTML = `<div class="p-6 glass-card border-rose-800/50 text-rose-400 text-xs">${err.message}</div>`;
     }
+}
+
+// Extrae mes y año de las fechas en DISH Fbk (ej. "12/02/2026", "12/2/26", "2026-12-02")
+function parseDishDateMonthYear(rawDate) {
+    if (!rawDate) return null;
+    const clean = rawDate.toString().trim().split(/\s+/)[0];
+
+    const isoMatch = clean.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    if (isoMatch) {
+        return {
+            year: parseInt(isoMatch[1], 10),
+            month: parseInt(isoMatch[2], 10)
+        };
+    }
+
+    const usMatch = clean.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+    if (usMatch) {
+        let yr = parseInt(usMatch[3], 10);
+        if (yr < 100) yr += 2000;
+        return {
+            month: parseInt(usMatch[1], 10),
+            year: yr
+        };
+    }
+
+    const d = new Date(clean);
+    if (!isNaN(d.getTime())) {
+        return {
+            month: d.getMonth() + 1,
+            year: d.getFullYear()
+        };
+    }
+
+    return null;
 }
 
 // Normaliza cualquier fecha con hora a formato YYYY-MM-DD
@@ -734,7 +804,7 @@ function resetCTrackerFilters() {
     applyCTrackerFilters();
 }
 
-function renderBasicTable(container, rows, title) {
+function renderBasicTable(container, rows, title, fullRowsForChart = null) {
     if (!rows || rows.length === 0) {
         container.innerHTML = `<div class="p-6 glass-card text-slate-400 text-xs">Sin información disponible.</div>`;
         return;
@@ -743,6 +813,15 @@ function renderBasicTable(container, rows, title) {
     const isDishFbk = title.toUpperCase().includes('DISH FBK');
     const isCTracker = title.toUpperCase().includes('C-TRACKER') || title.toUpperCase().includes('TRACKER');
 
+    let monthBanner = '';
+    if (isDishFbk) {
+        const now = new Date();
+        const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const prevLabel = prevDate.toLocaleString('en-US', { month: 'short' }).toUpperCase();
+        const currLabel = now.toLocaleString('en-US', { month: 'short', year: 'numeric' }).toUpperCase();
+        monthBanner = `${prevLabel} – ${currLabel}`;
+    }
+
     let html = `
         ${isDishFbk ? '<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">' : ''}
         
@@ -750,7 +829,9 @@ function renderBasicTable(container, rows, title) {
             <div class="card-header-bar px-6 py-3 flex justify-between items-center">
                 <div class="flex items-center gap-2.5">
                     <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-                    <span class="text-xs font-orbitron font-bold text-sky-300 uppercase tracking-widest">${title}</span>
+                    <span class="text-xs font-orbitron font-bold text-sky-300 uppercase tracking-widest">
+                        ${title}${isDishFbk ? ` — ${monthBanner}` : ''}
+                    </span>
                 </div>
             </div>
             <div class="custom-scroll overflow-x-auto max-h-[700px]">
@@ -758,11 +839,13 @@ function renderBasicTable(container, rows, title) {
                     <tbody>
     `;
 
-    if (rows.length === 1 && isCTracker) {
+    if (rows.length === 1 && (isCTracker || isDishFbk)) {
         html += `
             <tr>
                 <td colspan="${rows[0].length}" class="text-center py-8 text-slate-400 font-semibold">
-                    No se encontraron llamadas que coincidan con los filtros seleccionados.
+                    ${isDishFbk
+                        ? `No hay evaluaciones registradas todavía para ${monthBanner}.`
+                        : 'No se encontraron llamadas que coincidan con los filtros seleccionados.'}
                 </td>
             </tr>
         `;
@@ -834,8 +917,8 @@ function renderBasicTable(container, rows, title) {
         html += `
             <div class="glass-card p-4 flex flex-col justify-between h-[480px]">
                 <div class="flex items-center justify-between mb-2">
-                    <span class="text-xs font-orbitron font-bold text-amber-400 uppercase tracking-widest">Results vs Week</span>
-                    <span class="text-[10px] font-rajdhani font-bold text-slate-400 uppercase">DISH Pbk Performance</span>
+                    <span class="text-xs font-orbitron font-bold text-amber-400 uppercase tracking-widest">Results vs Week (Last 8W)</span>
+                    <span class="text-[10px] font-rajdhani font-bold text-slate-400 uppercase">DISH Fbk Performance</span>
                 </div>
                 <div class="relative flex-1 w-full h-full">
                     <canvas id="dishFbkChart"></canvas>
@@ -847,13 +930,13 @@ function renderBasicTable(container, rows, title) {
     container.innerHTML = html;
 
     if (isDishFbk) {
-        renderDishFbkChart(rows);
+        renderDishFbkChart(fullRowsForChart || rows);
     }
 }
 
 function renderDishFbkChart(rows) {
-    const labels = [];
-    const dataValues = [];
+    const allLabels = [];
+    const allDataValues = [];
 
     rows.forEach(row => {
         row.forEach((cell, colIdx) => {
@@ -866,12 +949,16 @@ function renderDishFbkChart(rows) {
                     if (num <= 1 && num > 0) {
                         num = Math.round(num * 100);
                     }
-                    labels.push(valStr);
-                    dataValues.push(num);
+                    allLabels.push(valStr);
+                    allDataValues.push(num);
                 }
             }
         });
     });
+
+    // Limitamos el gráfico únicamente a las últimas 8 semanas
+    const labels = allLabels.slice(-8);
+    const dataValues = allDataValues.slice(-8);
 
     const ctx = document.getElementById('dishFbkChart');
     if (!ctx) return;
@@ -893,8 +980,8 @@ function renderDishFbkChart(rows) {
                 borderWidth: 3,
                 pointBackgroundColor: '#38bdf8',
                 pointBorderColor: '#f59e0b',
-                pointRadius: 4,
-                pointHoverRadius: 7,
+                pointRadius: 5,
+                pointHoverRadius: 8,
                 tension: 0.25,
                 fill: true
             }]
@@ -916,7 +1003,7 @@ function renderDishFbkChart(rows) {
                 x: {
                     ticks: { 
                         color: '#94a3b8',
-                        font: { size: 9 },
+                        font: { size: 10 },
                         maxRotation: 45,
                         minRotation: 45
                     },
