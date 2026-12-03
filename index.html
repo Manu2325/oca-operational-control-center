@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OCA Operational Control Center</title>
+    <title>OCA Residential Control Center</title>
     <link rel="icon" href="data:,">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -20,14 +20,28 @@
             </div>
             <div>
                 <h1 class="text-lg font-orbitron font-extrabold text-white tracking-wide flex items-center gap-2">
-                    OCA <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-cyan-300 to-sky-400">OPERATIONAL CONTROL CENTER</span>
+                    OCA <span class="theme-text transition-colors">RESIDENTIAL CONTROL CENTER</span>
                 </h1>
-                <p class="text-[10px] font-rajdhani font-bold tracking-widest text-amber-400 uppercase">Operational Intelligence & Metrics System</p>
+                <p class="text-[10px] font-rajdhani font-bold tracking-widest theme-text uppercase">Operational Intelligence & Metrics System</p>
             </div>
         </div>
 
-        <div class="flex items-center gap-5">
-            <div class="sync-pill hidden lg:flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl">
+        <div class="flex flex-wrap items-center gap-4">
+            <!-- Selector de Temas / Colores Personalizados (Persistente en navegador) -->
+            <div class="flex items-center gap-2 bg-slate-950/85 border border-slate-800 px-3 py-1.5 rounded-xl shadow-inner" title="Personaliza el color de tu vista (se guarda automáticamente)">
+                <span class="text-[10px] font-orbitron font-bold text-slate-400 uppercase hidden sm:inline">Tema:</span>
+                <button onclick="setAgentTheme('amber')" class="w-4 h-4 rounded-full bg-amber-500 hover:scale-125 transition-transform ring-1 ring-white/30 cursor-pointer" title="Ámbar Dorado"></button>
+                <button onclick="setAgentTheme('cyan')" class="w-4 h-4 rounded-full bg-cyan-400 hover:scale-125 transition-transform ring-1 ring-white/30 cursor-pointer" title="Cyan Neón"></button>
+                <button onclick="setAgentTheme('emerald')" class="w-4 h-4 rounded-full bg-emerald-400 hover:scale-125 transition-transform ring-1 ring-white/30 cursor-pointer" title="Esmeralda"></button>
+                <button onclick="setAgentTheme('violet')" class="w-4 h-4 rounded-full bg-violet-400 hover:scale-125 transition-transform ring-1 ring-white/30 cursor-pointer" title="Violeta"></button>
+                <button onclick="setAgentTheme('rose')" class="w-4 h-4 rounded-full bg-rose-500 hover:scale-125 transition-transform ring-1 ring-white/30 cursor-pointer" title="Carmesí"></button>
+                <div class="h-3 w-[1px] bg-slate-700 mx-0.5"></div>
+                <button onclick="toggleBgMode()" id="bg-mode-btn" class="text-[10px] font-bold text-slate-300 hover:text-white px-1.5 py-0.5 rounded bg-slate-800 cursor-pointer" title="Alternar tono de fondo">
+                    🌙
+                </button>
+            </div>
+
+            <div class="sync-pill hidden xl:flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl">
                 <span class="relative flex h-2.5 w-2.5">
                     <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                     <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
@@ -70,14 +84,63 @@
     </nav>
 
     <!-- ÁREA PRINCIPAL -->
-    <main class="flex-1 p-6 overflow-y-auto">
+    <main class="flex-1 p-6 overflow-y-auto pb-24">
         <div id="loading" class="hidden flex flex-col justify-center items-center py-20 gap-3">
             <div class="w-10 h-10 border-4 border-amber-500/20 border-t-amber-400 rounded-full animate-spin"></div>
-            <span class="text-xs font-orbitron font-bold text-amber-400 tracking-widest uppercase">Cargando datos...</span>
+            <span class="text-xs font-orbitron font-bold theme-text tracking-widest uppercase">Cargando datos...</span>
         </div>
 
         <div id="sheet-view-container" class="max-w-[1800px] mx-auto space-y-6"></div>
     </main>
+
+    <!-- BOTÓN FLOTANTE DE SUGERENCIAS (ESQUINA INFERIOR DERECHA) -->
+    <button onclick="openSuggestionModal()" class="fixed bottom-6 right-6 z-50 btn-sync-vibrant font-orbitron font-extrabold text-xs px-4 py-3 rounded-full shadow-[0_0_25px_rgba(0,0,0,0.65)] hover:scale-105 active:scale-95 transition-all flex items-center gap-2 border border-white/20 cursor-pointer">
+        <span class="text-base">💡</span>
+        <span>Sugerencias</span>
+    </button>
+
+    <!-- MODAL DE SUGERENCIAS -->
+    <div id="suggestion-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-md w-full shadow-2xl relative">
+            <button onclick="closeSuggestionModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+            
+            <div class="flex items-center gap-2.5 mb-2">
+                <span class="w-9 h-9 rounded-xl theme-soft-bg theme-text flex items-center justify-center text-lg">💡</span>
+                <div>
+                    <h3 class="text-sm font-orbitron font-extrabold text-white uppercase tracking-wider">Buzón de Sugerencias</h3>
+                    <p class="text-[11px] text-slate-400">OCA Residential — Envía tu idea al equipo operativo</p>
+                </div>
+            </div>
+
+            <div class="space-y-3 mt-4">
+                <div>
+                    <label class="block text-[10px] font-orbitron font-bold text-slate-400 uppercase mb-1">Tu Nombre *</label>
+                    <input type="text" id="sug-name" placeholder="Ej: Alix Calderon" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-500">
+                </div>
+
+                <div>
+                    <label class="block text-[10px] font-orbitron font-bold text-slate-400 uppercase mb-1">Correo de Roundcube *</label>
+                    <input type="email" id="sug-email" placeholder="usuario@airtech1.com" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-500">
+                </div>
+
+                <div>
+                    <label class="block text-[10px] font-orbitron font-bold text-slate-400 uppercase mb-1">Sugerencia o Mejora *</label>
+                    <textarea id="sug-text" rows="3" placeholder="Cuéntanos qué función, color o mejora te gustaría ver en la página..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-500 resize-none"></textarea>
+                </div>
+
+                <div id="sug-status" class="text-[11px] font-semibold"></div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button onclick="closeSuggestionModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-orbitron text-xs font-bold rounded-xl transition-colors cursor-pointer">
+                        Cancelar
+                    </button>
+                    <button id="sug-submit-btn" onclick="sendSuggestionToChat()" class="btn-sync-vibrant font-orbitron text-xs font-extrabold px-5 py-2 rounded-xl shadow-md transition-all active:scale-95 cursor-pointer">
+                        Enviar a Google Chat
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <script src="config.js"></script>
     <script src="app.js"></script>

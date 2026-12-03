@@ -2,6 +2,59 @@ let currentTab = 'collection';
 let autoRefreshTimer = null;
 const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 
+// Paletas de colores de acento (con variante oscura para máximo contraste en modo claro)
+const AGENT_THEMES = {
+    amber: {
+        primary: '#f59e0b',
+        lightPrimary: '#d97706',
+        hover: '#fbbf24',
+        secondary: '#38bdf8',
+        soft: 'rgba(245, 158, 11, 0.14)',
+        glow: 'rgba(245, 158, 11, 0.35)'
+    },
+    cyan: {
+        primary: '#06b6d4',
+        lightPrimary: '#0284c7',
+        hover: '#22d3ee',
+        secondary: '#38bdf8',
+        soft: 'rgba(6, 182, 212, 0.14)',
+        glow: 'rgba(6, 182, 212, 0.38)'
+    },
+    emerald: {
+        primary: '#10b981',
+        lightPrimary: '#059669',
+        hover: '#34d399',
+        secondary: '#38bdf8',
+        soft: 'rgba(16, 185, 129, 0.14)',
+        glow: 'rgba(16, 185, 129, 0.35)'
+    },
+    violet: {
+        primary: '#8b5cf6',
+        lightPrimary: '#7c3aed',
+        hover: '#a78bfa',
+        secondary: '#38bdf8',
+        soft: 'rgba(139, 92, 246, 0.15)',
+        glow: 'rgba(139, 92, 246, 0.38)'
+    },
+    rose: {
+        primary: '#f43f5e',
+        lightPrimary: '#e11d48',
+        hover: '#fb7185',
+        secondary: '#38bdf8',
+        soft: 'rgba(244, 63, 94, 0.14)',
+        glow: 'rgba(244, 63, 94, 0.35)'
+    }
+};
+
+// Los 5 modos de fondo idénticos a EQ & FP Operational Control Center
+const BG_MODES = {
+    midnight: { icon: '🌙', label: 'Midnight Dark', isLight: false },
+    carbon:   { icon: '🖤', label: 'Carbon Black',  isLight: false },
+    navy:     { icon: '🌊', label: 'Deep Navy',     isLight: false },
+    daylight: { icon: '☀️', label: 'Daylight Pure (Blanco)', isLight: true },
+    sand:     { icon: '🍦', label: 'Warm Sand (Crema)',      isLight: true }
+};
+
 // Estado en memoria para los filtros de C-Tracker
 let cTrackerState = {
     header: [],
@@ -14,10 +67,205 @@ let cTrackerState = {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+    applySavedAppearance();
     initOCADashboard();
     startAutoRefresh();
 });
 
+// =========================================================
+// GESTIÓN DE TEMAS Y LOS 5 MODOS DE FONDO (localStorage)
+// =========================================================
+function applySavedAppearance() {
+    const savedTheme = localStorage.getItem('oca_res_theme') || 'amber';
+    const savedBg = localStorage.getItem('oca_res_bg') || 'midnight';
+    applyBgMode(savedBg, false);
+    setAgentTheme(savedTheme, false);
+}
+
+function setAgentTheme(themeKey, persist = true) {
+    const palette = AGENT_THEMES[themeKey] || AGENT_THEMES.amber;
+    const currentBg = localStorage.getItem('oca_res_bg') || 'midnight';
+    const isLight = BG_MODES[currentBg]?.isLight || false;
+    const root = document.documentElement;
+
+    root.style.setProperty('--accent-primary', isLight ? palette.lightPrimary : palette.primary);
+    root.style.setProperty('--accent-primary-hover', palette.hover);
+    root.style.setProperty('--accent-secondary', isLight ? palette.lightPrimary : palette.secondary);
+    root.style.setProperty('--accent-soft', palette.soft);
+    root.style.setProperty('--accent-glow', palette.glow);
+
+    if (persist) {
+        localStorage.setItem('oca_res_theme', themeKey);
+    }
+}
+
+function toggleBgMode() {
+    const keys = Object.keys(BG_MODES);
+    const current = localStorage.getItem('oca_res_bg') || 'midnight';
+    const nextIdx = (keys.indexOf(current) + 1) % keys.length;
+    const nextKey = keys[nextIdx];
+    localStorage.setItem('oca_res_bg', nextKey);
+    applyBgMode(nextKey, true);
+}
+
+function applyBgMode(modeKey, reApplyAccent = true) {
+    const htmlEl = document.documentElement;
+    const btn = document.getElementById('bg-mode-btn');
+    const mode = BG_MODES[modeKey] || BG_MODES.midnight;
+
+    // Limpiamos clases y propiedades previas
+    htmlEl.classList.remove('theme-daylight', 'theme-sand', 'is-light-mode');
+    htmlEl.style.removeProperty('--bg-deep');
+    htmlEl.style.removeProperty('--bg-surface');
+    htmlEl.style.removeProperty('--bg-card');
+    htmlEl.style.removeProperty('--bg-sub');
+    htmlEl.style.removeProperty('--text-main');
+    htmlEl.style.removeProperty('--text-muted');
+    htmlEl.style.removeProperty('--border-subtle');
+    htmlEl.style.removeProperty('--table-head-bg');
+    htmlEl.style.removeProperty('--table-border');
+    htmlEl.style.removeProperty('--scroll-track');
+
+    if (modeKey === 'daylight') {
+        htmlEl.classList.add('theme-daylight', 'is-light-mode');
+        if (btn) {
+            btn.className = "text-xs font-bold px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800 border border-sky-300 hover:scale-110 transition-all shadow-sm cursor-pointer";
+        }
+    } else if (modeKey === 'sand') {
+        htmlEl.classList.add('theme-sand', 'is-light-mode');
+        if (btn) {
+            btn.className = "text-xs font-bold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 hover:scale-110 transition-all shadow-sm cursor-pointer";
+        }
+    } else {
+        if (modeKey === 'carbon') {
+            htmlEl.style.setProperty('--bg-deep', '#09090b');
+            htmlEl.style.setProperty('--bg-surface', '#18181b');
+            htmlEl.style.setProperty('--bg-card', 'rgba(24, 24, 27, 0.92)');
+            htmlEl.style.setProperty('--bg-sub', '#09090b');
+        } else if (modeKey === 'navy') {
+            htmlEl.style.setProperty('--bg-deep', '#071326');
+            htmlEl.style.setProperty('--bg-surface', '#0b1c38');
+            htmlEl.style.setProperty('--bg-card', 'rgba(11, 28, 56, 0.90)');
+            htmlEl.style.setProperty('--bg-sub', '#071326');
+        } else {
+            htmlEl.style.setProperty('--bg-deep', '#060b19');
+            htmlEl.style.setProperty('--bg-surface', '#0f172a');
+            htmlEl.style.setProperty('--bg-card', 'rgba(15, 23, 42, 0.88)');
+            htmlEl.style.setProperty('--bg-sub', 'rgba(6, 11, 25, 0.92)');
+        }
+
+        if (btn) {
+            btn.className = "text-xs font-bold px-2 py-0.5 rounded-lg bg-slate-800 text-white hover:scale-110 transition-all shadow-sm cursor-pointer";
+        }
+    }
+
+    if (btn) {
+        btn.textContent = mode.icon;
+        btn.title = `Fondo actual: ${mode.label} (Clic para cambiar)`;
+    }
+
+    if (reApplyAccent) {
+        const currentAccent = localStorage.getItem('oca_res_theme') || 'amber';
+        setAgentTheme(currentAccent, false);
+        refreshCurrentView();
+    }
+}
+
+// =========================================================
+// BUZÓN DE SUGERENCIAS -> GOOGLE CHAT WEBHOOK
+// =========================================================
+function openSuggestionModal() {
+    const modal = document.getElementById('suggestion-modal');
+    const status = document.getElementById('sug-status');
+    if (status) {
+        status.textContent = '';
+        status.className = 'text-[11px] font-semibold';
+    }
+    if (modal) modal.classList.remove('hidden');
+}
+
+function closeSuggestionModal() {
+    const modal = document.getElementById('suggestion-modal');
+    if (modal) modal.classList.add('hidden');
+}
+
+async function sendSuggestionToChat() {
+    const name = document.getElementById('sug-name')?.value.trim() || '';
+    const email = document.getElementById('sug-email')?.value.trim() || '';
+    const suggestion = document.getElementById('sug-text')?.value.trim() || '';
+    const statusEl = document.getElementById('sug-status');
+    const submitBtn = document.getElementById('sug-submit-btn');
+
+    if (!name || !email || !suggestion) {
+        if (statusEl) {
+            statusEl.className = 'text-[11px] font-semibold text-rose-400';
+            statusEl.textContent = 'Por favor completa tu nombre, correo de Roundcube y sugerencia.';
+        }
+        return;
+    }
+
+    if (!CONFIG.CHAT_WEBHOOK_URL || CONFIG.CHAT_WEBHOOK_URL.includes('PEGA_AQUI')) {
+        if (statusEl) {
+            statusEl.className = 'text-[11px] font-semibold text-rose-400';
+            statusEl.textContent = 'Falta configurar CHAT_WEBHOOK_URL en config.js.';
+        }
+        return;
+    }
+
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Enviando...';
+    }
+    if (statusEl) {
+        statusEl.className = 'text-[11px] font-semibold text-amber-400 animate-pulse';
+        statusEl.textContent = 'Enviando sugerencia al chat de operaciones...';
+    }
+
+    const messagePayload = {
+        text:
+            `💡 *NUEVA SUGERENCIA — OCA RESIDENTIAL CONTROL CENTER*\n` +
+            `• *Agente:* ${name}\n` +
+            `• *Correo Roundcube:* ${email}\n` +
+            `• *Sugerencia:* ${suggestion}`
+    };
+
+    try {
+        const res = await fetch(CONFIG.CHAT_WEBHOOK_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+            body: JSON.stringify(messagePayload)
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        if (statusEl) {
+            statusEl.className = 'text-[11px] font-semibold text-emerald-400';
+            statusEl.textContent = '¡Gracias! Tu sugerencia fue enviada con éxito.';
+        }
+
+        document.getElementById('sug-name').value = '';
+        document.getElementById('sug-email').value = '';
+        document.getElementById('sug-text').value = '';
+
+        setTimeout(() => {
+            closeSuggestionModal();
+        }, 1400);
+    } catch (err) {
+        if (statusEl) {
+            statusEl.className = 'text-[11px] font-semibold text-rose-400';
+            statusEl.textContent = 'No se pudo enviar la sugerencia. Verifica la URL del Webhook.';
+        }
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Enviar a Google Chat';
+        }
+    }
+}
+
+// =========================================================
+// INICIALIZACIÓN Y NAVEGACIÓN DEL DASHBOARD
+// =========================================================
 function initOCADashboard() {
     switchTab('collection');
 }
@@ -121,7 +369,7 @@ async function switchTab(tabKey) {
     } else if (tabKey === 'dish-acc') {
         const container = document.getElementById('sheet-view-container');
         if (container) {
-            container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Detectando pestaña activa de DISH ACCT...</div>`;
+            container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron theme-text animate-pulse">Detectando pestaña activa de DISH ACCT...</div>`;
         }
         try {
             const dynamicDishSheet = await resolveLatestDishAcctSheet();
@@ -141,7 +389,7 @@ async function loadLinksOCAView(sheetName) {
     const container = document.getElementById('sheet-view-container');
     if (!container) return;
 
-    container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando Links Operativos OCA...</div>`;
+    container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron theme-text animate-pulse">Cargando Links Operativos OCA...</div>`;
 
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?ranges=${encodeURIComponent(sheetName)}!A1:C100&includeGridData=true&key=${CONFIG.API_KEY}`;
 
@@ -170,12 +418,12 @@ async function loadLinksOCAView(sheetName) {
                 <div class="glass-card overflow-hidden">
                     <div class="card-header-bar px-6 py-4 flex flex-wrap justify-between items-center gap-3">
                         <div class="flex items-center gap-2.5">
-                            <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
+                            <span class="w-2.5 h-2.5 rounded-full theme-bg"></span>
                             <span class="text-xs font-orbitron font-extrabold text-sky-300 uppercase tracking-widest">
                                 🔗 Links OCA — Operational Systems & Portals
                             </span>
                         </div>
-                        <span class="text-[11px] font-rajdhani font-bold text-amber-300 bg-slate-950/90 px-3 py-1 rounded-full border border-amber-500/30">
+                        <span class="text-[11px] font-rajdhani font-bold theme-text bg-slate-950/90 px-3 py-1 rounded-full border border-slate-700">
                             ${dataRows.length} Accesos Activos
                         </span>
                     </div>
@@ -202,10 +450,7 @@ async function loadLinksOCAView(sheetName) {
             const isValidUrl = /^https?:\/\//i.test(rawLink);
             const actionCell = isValidUrl
                 ? `<a href="${rawLink}" target="_blank" rel="noopener noreferrer"
-                      class="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg font-orbitron font-bold text-[10px] tracking-wider uppercase
-                             bg-gradient-to-r from-cyan-500 to-sky-400 text-slate-950 hover:from-amber-400 hover:to-orange-400
-                             shadow-[0_0_12px_rgba(56,189,248,0.35)] hover:shadow-[0_0_16px_rgba(251,191,36,0.5)]
-                             transition-all duration-200 active:scale-95">
+                      class="btn-sync-vibrant inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg font-orbitron font-bold text-[10px] tracking-wider uppercase">
                       <span>🚀 Abrir</span>
                    </a>`
                 : `<span class="text-slate-400 font-mono text-xs">${rawLink}</span>`;
@@ -241,8 +486,8 @@ function renderDirectoryOCAView() {
     container.innerHTML = `
         <div class="glass-card p-4 flex flex-wrap items-center justify-between gap-4">
             <div class="flex items-center gap-2.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
-                <span class="text-xs font-bold font-orbitron text-amber-400 uppercase tracking-widest">Directorio OCA — Seleccionar Sección:</span>
+                <span class="w-2.5 h-2.5 rounded-full theme-bg"></span>
+                <span class="text-xs font-bold font-orbitron theme-text uppercase tracking-widest">Directorio OCA — Seleccionar Sección:</span>
             </div>
             <select id="directory-view-select" onchange="loadDirectorySubView(this.value)" class="select-modern text-xs px-4 py-2 rounded-xl cursor-pointer">
                 <option value="pk-agents">👥 PK AGENTS (Col A - F)</option>
@@ -273,7 +518,7 @@ async function loadCommissionsView() {
     const container = document.getElementById('sheet-view-container');
     if (!container) return;
 
-    container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando Commissions del mes activo...</div>`;
+    container.innerHTML = `<div class="text-center py-10 text-xs font-orbitron theme-text animate-pulse">Cargando Commissions del mes activo...</div>`;
 
     try {
         const metaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?fields=sheets.properties(title,hidden,index)&key=${CONFIG.API_KEY}`;
@@ -348,11 +593,13 @@ function renderCommissionsTiersTable(container, rowData, title) {
         return;
     }
 
+    const isLight = document.documentElement.classList.contains('is-light-mode');
+
     let html = `
         <div class="glass-card overflow-hidden">
             <div class="card-header-bar px-6 py-3.5 flex justify-between items-center">
                 <div class="flex items-center gap-2.5">
-                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
+                    <span class="w-2.5 h-2.5 rounded-full theme-bg"></span>
                     <span class="text-xs font-orbitron font-extrabold text-sky-300 uppercase tracking-widest">${title}</span>
                 </div>
                 <span class="md:hidden text-[10px] font-rajdhani font-bold text-slate-300 uppercase tracking-wider bg-slate-950/80 px-3 py-1 rounded-full border border-slate-700">
@@ -376,7 +623,7 @@ function renderCommissionsTiersTable(container, rowData, title) {
         if (isTierBanner) {
             html += `
                 <tr>
-                    <th colspan="5" class="text-center font-orbitron text-amber-300 bg-slate-950/95 py-2.5 tracking-widest border-b border-amber-500/40">
+                    <th colspan="5" class="text-center font-orbitron theme-text py-2.5 tracking-widest border-b border-slate-700">
                         ${firstVal}
                     </th>
                 </tr>
@@ -406,7 +653,7 @@ function renderCommissionsTiersTable(container, rowData, title) {
                 const brightness = (r * 299 + g * 587 + b * 114) / 1000;
                 styleAttr += brightness > 128 ? 'color: #020617; font-weight: 700; ' : 'color: #ffffff; font-weight: 700; ';
             } else if (!isSubHeader) {
-                styleAttr += 'color: #f1f5f9; ';
+                styleAttr += isLight ? 'color: #0f172a; ' : 'color: #f1f5f9; ';
             }
 
             if (fmt.textFormat?.bold) {
@@ -476,8 +723,8 @@ async function renderCollectionResultsView() {
     container.innerHTML = `
         <div class="glass-card p-4 flex flex-wrap items-center justify-between gap-4">
             <div class="flex items-center gap-2.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-                <span class="text-xs font-bold font-orbitron text-amber-400 uppercase tracking-widest">Seleccionar Reporte:</span>
+                <span class="w-2.5 h-2.5 rounded-full theme-bg"></span>
+                <span class="text-xs font-bold font-orbitron theme-text uppercase tracking-widest">Seleccionar Reporte:</span>
             </div>
             <select id="collection-view-select" onchange="loadCollectionSubView(this.value)" class="select-modern text-xs px-4 py-2 rounded-xl cursor-pointer">
                 <option value="daily">Daily Collected (Filas 16-26, Col A-I)</option>
@@ -492,7 +739,7 @@ async function renderCollectionResultsView() {
 
 async function loadCollectionSubView(subType) {
     const subContainer = document.getElementById('collection-content-area');
-    subContainer.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando reporte con formatos...</div>`;
+    subContainer.innerHTML = `<div class="text-center py-10 text-xs font-orbitron theme-text animate-pulse">Cargando reporte con formatos...</div>`;
 
     let range = 'Collection Results!A16:I26';
     let title = 'Daily Collected';
@@ -526,7 +773,7 @@ async function loadStyledSheetView(sheetName, rangeParam = 'A1:Z1000', targetEle
     const target = document.getElementById(targetElementId);
     if (!target) return;
 
-    target.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando "${sheetName}" con datos actualizados...</div>`;
+    target.innerHTML = `<div class="text-center py-10 text-xs font-orbitron theme-text animate-pulse">Cargando "${sheetName}" con datos actualizados...</div>`;
 
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}?ranges=${encodeURIComponent(sheetName)}!${rangeParam}&includeGridData=true&key=${CONFIG.API_KEY}`;
 
@@ -558,6 +805,7 @@ function renderStyledGridTable(container, rowData, title) {
         return;
     }
 
+    const isLight = document.documentElement.classList.contains('is-light-mode');
     const upperTitle = title.toUpperCase();
     const isCompactCentered =
         upperTitle.includes('COST/FEE') ||
@@ -569,7 +817,7 @@ function renderStyledGridTable(container, rowData, title) {
         <div class="glass-card overflow-hidden">
             <div class="card-header-bar px-6 py-3.5 flex justify-between items-center">
                 <div class="flex items-center gap-2.5">
-                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"></span>
+                    <span class="w-2.5 h-2.5 rounded-full theme-bg"></span>
                     <span class="text-xs font-orbitron font-extrabold text-sky-300 uppercase tracking-widest">${title}</span>
                 </div>
                 <span class="${isCompactCentered ? 'md:hidden' : ''} text-[10px] font-rajdhani font-bold text-slate-300 uppercase tracking-wider bg-slate-950/80 px-3 py-1 rounded-full border border-slate-700">
@@ -625,7 +873,7 @@ function renderStyledGridTable(container, rowData, title) {
             if (isFirstCol) {
                 stickyClass = 'sticky-first-col ';
                 if (!hasCustomBg || isPureWhite) {
-                    styleAttr += 'background-color: #0b1224; ';
+                    styleAttr += isLight ? 'background-color: #f8fafc; ' : 'background-color: #0b1224; ';
                 }
             }
 
@@ -634,7 +882,7 @@ function renderStyledGridTable(container, rowData, title) {
                 const brightness = (r * 299 + g * 587 + b * 114) / 1000;
                 styleAttr += brightness > 128 ? 'color: #020617; font-weight: 700; ' : 'color: #ffffff; font-weight: 700; ';
             } else if (!isHeader) {
-                styleAttr += 'color: #f1f5f9; ';
+                styleAttr += isLight ? 'color: #0f172a; ' : 'color: #f1f5f9; ';
             }
 
             if (fmt.textFormat?.bold) {
@@ -642,7 +890,7 @@ function renderStyledGridTable(container, rowData, title) {
             }
 
             if (!isHeader && typeof val === 'string' && val.startsWith('http')) {
-                val = `<a href="${val}" target="_blank" class="text-sky-400 underline hover:text-amber-300 font-semibold">${val}</a>`;
+                val = `<a href="${val}" target="_blank" class="text-sky-500 underline hover:text-amber-500 font-semibold">${val}</a>`;
             }
 
             let wrapClass = '';
@@ -677,7 +925,7 @@ async function loadGenericSheetView(sheetName, targetElementId = 'sheet-view-con
     const target = document.getElementById(targetElementId);
     if (!target) return;
 
-    target.innerHTML = `<div class="text-center py-10 text-xs font-orbitron text-amber-400 animate-pulse">Cargando "${sheetName}"...</div>`;
+    target.innerHTML = `<div class="text-center py-10 text-xs font-orbitron theme-text animate-pulse">Cargando "${sheetName}"...</div>`;
 
     try {
         const isDishFbk = sheetName.toUpperCase().includes('DISH FBK');
@@ -891,8 +1139,8 @@ function renderCTrackerWorkspace(container) {
         <div class="filter-bar-card p-5 mb-5">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-2.5 border-b border-slate-800">
                 <div class="flex items-center gap-2">
-                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-                    <span class="text-xs font-orbitron font-bold text-amber-400 uppercase tracking-widest">Filtros de Búsqueda — C-Tracker</span>
+                    <span class="w-2.5 h-2.5 rounded-full theme-bg"></span>
+                    <span class="text-xs font-orbitron font-bold theme-text uppercase tracking-widest">Filtros de Búsqueda — C-Tracker</span>
                 </div>
                 <span id="ctracker-count-badge" class="text-[11px] font-rajdhani font-bold text-sky-300 bg-slate-950/90 px-3 py-1 rounded-full border border-sky-500/30">
                     Mostrando ${allRows.length} registros
@@ -1010,7 +1258,7 @@ function renderBasicTable(container, rows, title, fullRowsForChart = null) {
         <div class="${isDishFbk ? 'lg:col-span-2' : ''} glass-card overflow-hidden">
             <div class="card-header-bar px-6 py-3 flex justify-between items-center">
                 <div class="flex items-center gap-2.5">
-                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                    <span class="w-2.5 h-2.5 rounded-full theme-bg"></span>
                     <span class="text-xs font-orbitron font-bold text-sky-300 uppercase tracking-widest">
                         ${title}${isDishFbk ? ` — ${monthBanner}` : ''}
                     </span>
@@ -1050,10 +1298,10 @@ function renderBasicTable(container, rows, title, fullRowsForChart = null) {
                     else if (colIdx === 1) {
                         cellClass = 'min-w-[125px] whitespace-nowrap font-semibold text-slate-200';
                         if (!isHeader && cellContent.trim() === '') {
-                            cellContent = '<span class="text-amber-400/80 italic text-[11px]">(Blank)</span>';
+                            cellContent = '<span class="theme-text italic text-[11px]">(Blank)</span>';
                         }
                     }
-                    else if (colIdx === 2) cellClass = 'min-w-[130px] max-w-[150px] whitespace-nowrap font-mono font-bold text-amber-400';
+                    else if (colIdx === 2) cellClass = 'min-w-[130px] max-w-[150px] whitespace-nowrap font-mono font-bold theme-text';
                     else if (colIdx === 3) cellClass = 'min-w-[130px] whitespace-nowrap font-mono text-slate-300';
                     else if (colIdx === 4) cellClass = 'min-w-[180px] whitespace-normal break-words';
                     else if (colIdx === 5) cellClass = 'min-w-[120px] whitespace-nowrap text-slate-300';
@@ -1068,7 +1316,7 @@ function renderBasicTable(container, rows, title, fullRowsForChart = null) {
                     else if (colIdx === 4) {
                         cellClass = 'min-w-[130px] max-w-[160px] whitespace-normal break-all text-[11px]';
                         if (cellContent.startsWith('http')) {
-                            cellContent = `<a href="${cellContent}" target="_blank" class="text-amber-400 underline hover:text-amber-300 font-semibold">Link Grabación</a>`;
+                            cellContent = `<a href="${cellContent}" target="_blank" class="theme-text underline font-semibold">Link Grabación</a>`;
                         }
                     } 
                     else if (colIdx === 5) cellClass = 'min-w-[260px] max-w-[350px] whitespace-normal break-words text-[11px] leading-relaxed';
@@ -1099,7 +1347,7 @@ function renderBasicTable(container, rows, title, fullRowsForChart = null) {
         html += `
             <div class="glass-card p-4 flex flex-col justify-between h-[480px]">
                 <div class="flex items-center justify-between mb-2">
-                    <span class="text-xs font-orbitron font-bold text-amber-400 uppercase tracking-widest">Results vs Week (Last 8W)</span>
+                    <span class="text-xs font-orbitron font-bold theme-text uppercase tracking-widest">Results vs Week (Last 8W)</span>
                     <span class="text-[10px] font-rajdhani font-bold text-slate-400 uppercase">DISH Fbk Performance</span>
                 </div>
                 <div class="relative flex-1 w-full h-full">
@@ -1149,6 +1397,9 @@ function renderDishFbkChart(rows) {
         existingChart.destroy();
     }
 
+    const isLight = document.documentElement.classList.contains('is-light-mode');
+    const activePrimary = getComputedStyle(document.documentElement).getPropertyValue('--accent-primary').trim() || '#f59e0b';
+
     new Chart(ctx, {
         type: 'line',
         data: {
@@ -1156,11 +1407,11 @@ function renderDishFbkChart(rows) {
             datasets: [{
                 label: 'Results %',
                 data: dataValues,
-                borderColor: '#f59e0b',
-                backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                borderColor: activePrimary,
+                backgroundColor: isLight ? 'rgba(2, 132, 199, 0.12)' : 'rgba(245, 158, 11, 0.15)',
                 borderWidth: 3,
                 pointBackgroundColor: '#38bdf8',
-                pointBorderColor: '#f59e0b',
+                pointBorderColor: activePrimary,
                 pointRadius: 5,
                 pointHoverRadius: 8,
                 tension: 0.25,
@@ -1175,20 +1426,20 @@ function renderDishFbkChart(rows) {
                     min: 0,
                     max: 100,
                     ticks: { 
-                        color: '#fbbf24',
+                        color: activePrimary,
                         font: { family: 'Orbitron', size: 10 },
                         callback: value => value + '%' 
                     },
-                    grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                    grid: { color: isLight ? 'rgba(148, 163, 184, 0.35)' : 'rgba(51, 65, 85, 0.35)' }
                 },
                 x: {
                     ticks: { 
-                        color: '#94a3b8',
+                        color: isLight ? '#475569' : '#94a3b8',
                         font: { size: 10 },
                         maxRotation: 45,
                         minRotation: 45
                     },
-                    grid: { color: 'rgba(51, 65, 85, 0.15)' }
+                    grid: { color: isLight ? 'rgba(148, 163, 184, 0.2)' : 'rgba(51, 65, 85, 0.15)' }
                 }
             },
             plugins: {
@@ -1206,5 +1457,9 @@ function renderDishFbkChart(rows) {
 }
 
 function refreshCurrentView() {
+    switchSectionOrTab();
+}
+
+function switchSectionOrTab() {
     switchTab(currentTab);
 }
